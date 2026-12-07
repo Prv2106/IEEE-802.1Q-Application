@@ -9,7 +9,12 @@ abstraction on top of INET, together with delay and jitter statistics for every
 traffic stream.
 
 The simulation reproduces a representative in-vehicle topology with 18 TSN end
-devices and 2 TSN switches connected through 100 Mbps links.
+devices (ADAS sensors, cameras, infotainment units, and telematics) and 2 TSN
+switches (`SW1`, `SW2`) connected through 100 Mbps links.
+
+![In-vehicle automotive Ethernet topology](assets/report/automotive-topology.png)
+
+*Figure 1. In-vehicle Ethernet topology connecting ADAS and infotainment end nodes across `SW1` and `SW2` over 100 Mbps links.*
 
 ## Key Features
 
@@ -91,7 +96,10 @@ sequenceDiagram
 ```text
 IEEE-802.1Q-Application/
 ├── README.md
+├── LICENSE
 ├── IEEE802.1Q_Application&Simulation.pdf   # Technical report
+├── assets/
+│   └── report/                             # Figures extracted from the technical report
 └── Elaborato2024/
     ├── Makefile                            # Top-level build wrapper
     ├── makemakefiles                       # OMNeT++ makefile helper
@@ -212,12 +220,58 @@ The current scenario defines 17 streams across the `LD`, `US`, `ME`, `CM1`,
 at the sender and at the receiver so that `TSNNetLayer` can route frames to the
 matching socket.
 
+### Traffic Flows and Priority Mapping
+
+In the initial scenario specification, aggregate workloads on `SW1 -> HU`
+(148.89 Mbps) and `ME -> SW2` (103.70 Mbps) exceed the 100 Mbps link capacity.
+
+![Initial traffic stream specifications](assets/report/initial-traffic-flows.png)
+
+*Figure 2. Initial traffic stream specifications before 15 fps video rate adaptation and MTU fragmentation.*
+
+To satisfy the 100 Mbps link budget and CBS `idleSlope` constraints, all video
+streams (`CM1`, `RC`, and `ME -> RS1/RS2`) are scaled to 15 fps (`66.66 ms`
+period) and fragmented into bounded-MTU bursts with IEEE 802.1Q priority
+assignment:
+
+| Flow ID | Source | Destination | Period | Relative Deadline | Frame Payload (MTU) | Burst | Priority / Class |
+| :---: | --- | --- | ---: | ---: | ---: | ---: | --- |
+| 1 | `LD1`, `LD2` | `CU` | 1.4 ms | 1.4 ms | 260 B | 5 | 7 (`SR A`) |
+| 2 | `ME` | `S1`, `S2`, `S3`, `S4` | 250 µs | 250 µs | 80 B | 1 | 7 (`SR A`) |
+| 3 | `US1`, `US2`, `US3`, `US4` | `CU` | 100 ms | 100 ms | 188 B | 1 | 6 (`SR B`) |
+| 4 | `CU` | `HU` | 10 ms | 10 ms | 250 B | 42 | 7 (`SR A`) |
+| 5 | `CM1` | `HU` | 66.66 ms | 66.66 ms | 400 B | 447 | 7 (`SR A`) |
+| 6 | `ME` | `RS1`, `RS2` | 66.66 ms | 66.66 ms | 700 B | 255 | 6 (`SR B`) |
+| 7 | `TLM` | `HU`, `CU` | 625 µs | 625 µs | 600 B | 1 | 5 (`BE`) |
+| 8 | `RC` | `HU` | 66.66 ms | 66.66 ms | 400 B | 445 | 7 (`SR A`) |
+
 ### Traffic Classes and Shaping
 
 - Eight traffic classes are configured on the simulated data paths.
-- Classes 6 and 7 use `Ieee8021qCreditBasedShaper`.
-- `idleSlope` values are configured per egress port and traffic class.
+- Classes 6 (`SR B`, CMI = 250 µs) and 7 (`SR A`, CMI = 125 µs) use
+  `Ieee8021qCreditBasedShaper`.
+- `idleSlope` values are configured per egress port and traffic class so that
+  the combined SR allocation remains below the 100 Mbps port datarate.
 - Egress traffic shaping is enabled on switches and end devices.
+
+| Link / Port | Class | `idleSlope` |
+| --- | :---: | ---: |
+| `LD[1-2] -> SW1` | SR A | 19.328 Mbps |
+| `CU -> SW1` | SR A | 18.688 Mbps |
+| `US[1-2] -> SW1` | SR B | 7.36 Mbps |
+| `CM1 -> SW1` | SR A | 28.288 Mbps |
+| `SW1 -> S[1-2]` | SR A | 7.808 Mbps |
+| `SW1 -> CU` | SR A | 57.344 Mbps |
+| `SW1 -> CU` | SR B | 29.44 Mbps |
+| `SW1 -> HU` | SR A | 75.264 Mbps |
+| `ME -> SW2` | SR A | 31.232 Mbps |
+| `ME -> SW2` | SR B | 47.488 Mbps |
+| `US[3-4] -> SW2` | SR B | 7.36 Mbps |
+| `SW2 -> RS[1-2]` | SR B | 23.744 Mbps |
+| `SW2 -> S[3-4]` | SR A | 7.808 Mbps |
+| `SW2 -> SW1` | SR A | 43.904 Mbps |
+| `SW2 -> SW1` | SR B | 14.72 Mbps |
+| `RC -> SW2` | SR A | 28.288 Mbps |
 
 ## Usage
 
@@ -270,7 +324,14 @@ application emits the following signals:
 | `AbsoluteJitter` | Every received frame | Difference between the maximum and minimum frame delays observed so far. |
 
 The `General.anf` file provides a ready-made analysis configuration for the
-OMNeT++ IDE Analysis Tool.
+OMNeT++ IDE Analysis Tool. Representative plots from the 115 s worst-case
+in-phase simulation (`startTime = 1s`) are shown below; the complete set of
+queue-length and end-to-end delay plots is available in the
+[technical report](<IEEE802.1Q_Application&Simulation.pdf>).
+
+| Backbone Queue Length (`SW2 -> SW1`) | End-to-End Delay (`LD1 -> CU`, SR A) |
+| --- | --- |
+| ![Queued frames on SW2 to SW1](assets/report/queue-length-sw2-sw1.png) | ![End-to-end delay for LD1 to CU](assets/report/e2ed-ld1-cu.png) |
 
 ### Validating the Configuration
 
