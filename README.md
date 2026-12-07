@@ -291,5 +291,6 @@ name used by the sender, and the custom network layer must be selected through
 
 ## License
 
-The NED package declares the LGPL license. Refer to the source files for the
-applicable licensing terms.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+Note that the generated OMNeT++ `package.ned` files retain the default
+`@license(LGPL)` declaration.
